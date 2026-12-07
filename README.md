@@ -23,7 +23,10 @@ geodataview/
 │  ├─ paths.py            load_paths(json), project_dir(paths, name)
 │  ├─ loaders/            one module per hardware format, small DataHandler base;
 │  │                      the standard format is defined at the top of the folder
-│  │  └─ hydro_loader.py  
+│  │  └─ hydro_loader.py  Read, merge, remove duplicates
+|  |  hydro/              Regroup all sensor data
+|  |  ├─ calibration.py       Sensor specific to handle calibration
+|  |  └─ station.py       Class HydroStation: raw data + metadata
 │  ├─ plotting/           basic plots (series, profiles, waterfall), style
 │  └─ reports/            page layout helpers, report templates
 ├─ scripts/
