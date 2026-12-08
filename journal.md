@@ -10,6 +10,12 @@ Decided:
 Next:
 
 
+## 2026-12-08
+Goal: Check hydro code, develop visu scripts (panel ?), get a look at data
+Done:
+Decided:
+Next:
+
 ## 2026-12-07
 Goal: Creating the repo, import hydrogeo data and visualize some
 Done: Repo done, structure kinda final, need to check the code and finalize the code,  

@@ -1,0 +1,13 @@
+name: geodataview
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pandas
+  - pyyaml
+  - altair
+  - pyarrow
+  - panel          # dashboard (brings bokeh)
+  - holoviews      # plots in the dashboard (brings colorcet)
+  - pip
+  - pip -e .

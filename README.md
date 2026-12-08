@@ -18,23 +18,15 @@ A simple repo to loads and visualises geophysical and hydrogeological monitoring
 ```
 geodataview/
 ├─ src/geodataview/
-│  ├─ files.py            save/load tables (Parquet, CSV, JSON)
 │  ├─ logs.py             setup_logging(run_dir): console + run.log
-│  ├─ paths.py            load_paths(json), project_dir(paths, name)
-│  ├─ loaders/            one module per hardware format, small DataHandler base;
-│  │                      the standard format is defined at the top of the folder
-│  │  └─ hydro_loader.py  Read, merge, remove duplicates
-|  |  hydro/              Regroup all sensor data
-|  |  ├─ calibration.py       Sensor specific to handle calibration
-|  |  └─ station.py       Class HydroStation: raw data + metadata
-│  ├─ plotting/           basic plots (series, profiles, waterfall), style
-│  └─ reports/            page layout helpers, report templates
+│  ├─ loading_tools.py      load_paths, load_json, load_yaml, resolve_files
+│  └─ hydro/
+│     ├─ hydro_loader.py    HydroLoader: read CR1000X files, name the columns, convert
+│     ├─ calibration.py     sensor laws: CS616 and 5TM -> VWC, CS229 -> suction
+│     └─ dashboard.py       Panel dashboard, takes {name: table}
 ├─ scripts/
-│  └─ <topic>/            e.g. hydro_visu/
-│     ├─ main.py          names the paths JSON, sets parameters, calls the steps
-│     ├─ data_import.py
-│     └─ plot_report.py
-├─ journal.md
+│  └─ hydro/main.py       paths -> load -> assemble -> dashboard
+├─ journal.md             development journal: goals, decisions, next steps
 ├─ environment.yml
 └─ pyproject.toml
 ```
