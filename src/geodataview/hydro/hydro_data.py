@@ -1,132 +1,163 @@
-"""Campbell CR1000X hydro stations: read the files, name the columns from the site metadata, convert.
-
-HydroLoader.raw: index "time", columns (station, type, depth_cm, location, quantity), values as logged.
-Conversions return tables with columns (station, type, depth_cm, location).
-
-Site metadata (YAML), the parts used here:
-    logger:
-      arrays:                                        # sensor type -> {logger column: quantity}
-        CS616: {Wat_Con_616: period}
-        CS229: {SoilTemp: temperature, DelT: delta_t}
-    stations:
-      1A_PL_S2:                                      # must appear in the file names
-        layers: {topsoil: 13, uncompacted_overburden: 48}   # material: bottom depth (cm)
-        CS616: [5, 18, 28]                           # depths (cm), in the logger array order
-        CS229: [5, 28]
-        lysimeter: {depth_cm: 111, sensors: [CS229]} # after the profile sensors in the arrays
-
-Calibrations (JSON): {material or "default": coefficients}, see calibration.py.
-"""
+"""Campbell CR1000X hydro stations: read the files, name the columns, convert the raw signals."""
 
 import logging
-
+import re
 import pandas as pd
-
 from geodataview.hydro import calibration as cal
-from geodataview.loading_tools import resolve_files
 
 log = logging.getLogger(__name__)
 
-SENSOR = ["station", "type", "depth_cm", "location"]
-
-
-def read_cr1000x(path) -> pd.DataFrame:
-    """One CR1000X file (TOA5: 4 header lines, column names on the 2nd) -> float columns, "time" index."""
-    df = pd.read_csv(path, skiprows=[0, 2, 3], na_values=["NAN", -7999], low_memory=False)
+def read_cr1000x(path):
+    """Read a CR1000X TOA5 file, convert to numeric and index by time."""
+    df = pd.read_csv(path, skiprows=[0, 2, 3], na_values=["NAN", -7999])
     df["TIMESTAMP"] = pd.to_datetime(df["TIMESTAMP"], errors="coerce")
-    df = df[df["TIMESTAMP"] >= pd.Timestamp("2020-01-01")]  # drops bad timestamps and clock resets (1970)
-    return df.set_index("TIMESTAMP").rename_axis("time").apply(pd.to_numeric, errors="coerce")
-
-
-def column_names(station: dict, arrays: dict) -> dict[str, tuple]:
-    """Logger column -> (type, depth_cm, location, quantity) for one station of the site metadata.
-
-    The i-th sensor of a type is column i of its arrays: SoilTemp(i), DelT(i). Profile sensors come
-    first, then the lysimeter one. A type with a single sensor has a bare column name (TM_raw).
-    """
-    names = {}
-    lysimeter = station.get("lysimeter", {})
-    for sensor_type, columns in arrays.items():
-        sensors = [(depth, "profile") for depth in station.get(sensor_type, [])]
-        if sensor_type in lysimeter.get("sensors", []):
-            sensors.append((lysimeter["depth_cm"], "lysimeter"))
-
-        for i, (depth, location) in enumerate(sensors, start=1):
-            for column, quantity in columns.items():
-                name = column if len(sensors) == 1 else f"{column}({i})"
-                names[name] = (sensor_type, depth, location, quantity)
-    return names
-
+    df = df.loc[df["TIMESTAMP"] >= "2020-01-01"]  # Remove invalid timestamps and logger clock resets.
+    df = df.set_index("TIMESTAMP")
+    df.index.name = "time"
+    return df.apply(pd.to_numeric, errors="coerce")
 
 class HydroData:
-    def __init__(self, site: dict):
-        self.site = site
+    """All the stations of a site, raw and converted.
+
+    metadata: the site metadata file (YAML), e.g.
+        logger:
+          arrays:                                        # sensor type -> {logger column: variable}
+            CS616: {Wat_Con_616: period}
+            CS229: {SoilTemp: temperature, DelT: delta_t}
+        stations:
+          1A_PL_S2:                                      # found in the file names by station_pattern
+            layers: {topsoil: 13, uncompacted_overburden: 48}   # material: bottom depth (cm), from the top
+            CS616: [5, 18, 28]                           # depths (cm): Wat_Con_616(1), (2), (3)
+            CS229: [5, 28]
+            lysimeter: {depth_cm: 111, sensors: [CS229]} # numbered after the profile sensors: SoilTemp(3)
+
+    raw: index "time", columns (station, type, depth_cm, location, variable), values as logged.
+    Conversions return dataframes with multi index columns (station, type, depth_cm, location).
+    Calibrations (JSON): {material: coefficients}, see calibration.py.
+    """
+
+    def __init__(self, metadata: dict):
+        self.metadata = metadata
         self.raw = None
 
-    def load_cr1000x(self, source, pattern: str = "*.dat") -> pd.DataFrame:
-        """Read every file, find its station in the file name, merge the files of each station."""
-        files = {}
-        for path in resolve_files(source, pattern):
-            station = next((name for name in self.site["stations"] if name in path.name), None)
-            if station is None:
-                log.warning("%s: no station of the site metadata in the file name, skipped", path.name)
-                continue
-            files.setdefault(station, []).append(read_cr1000x(path))
+    def load_cr1000x(self, files: list, station_pattern: str) -> pd.DataFrame:
+        """Read the files, name their columns and gather them in self.raw.
 
-        stations = {}
-        for station, parts in files.items():
-            df = pd.concat(parts)
-            df = df[~df.index.duplicated(keep="last")].sort_index()  # overlapping downloads
+        station_pattern: regex finding the station in the file name, e.g. r"\\d[AB]_(?:SL|PL)_[PS]\\d?"
+        for "CR1000X_MCM_1A_PL_S2.dat" (or simply "1A_PL_S2" to read the files of one station).
+        """
+        dfs = []
+        for path in files:
+            match = re.search(station_pattern, path.name)
+            if match is None:
+                raise ValueError(f"{path.name}: no station matching {station_pattern}")
+            dfs.append(self.name_columns(match.group(), read_cr1000x(path)))
 
-            names = column_names(self.site["stations"][station], self.site["logger"]["arrays"])
-            missing = [column for column in names if column not in df]
-            if missing:
-                log.warning("%s: columns of the metadata not in the files: %s", station, missing)
-            kept = [column for column in names if column in df]
-            stations[station] = df[kept].set_axis(pd.MultiIndex.from_tuples([names[c] for c in kept]), axis=1)
-
-        self.raw = pd.concat(stations, axis=1, names=SENSOR + ["quantity"]).sort_index(axis=1)
+        # Stack every file. A timestamp found in several files (overlapping downloads, or several
+        # stations) gives several rows: groupby merges them into one, keeping the last non-empty value.
+        self.raw = pd.concat(dfs).groupby(level="time").last().sort_index(axis=1)
         return self.raw
 
-    def select(self, quantity: str) -> pd.DataFrame:
-        """Raw values of one quantity ("period", "temperature", "delta_t", "permittivity")."""
-        return self.raw.xs(quantity, level="quantity", axis=1)
+    def name_columns(self, station: str, df: pd.DataFrame) -> pd.DataFrame:
+        """Rename the logger columns of one station to (station, type, depth_cm, location, variable).
 
-    def cs616_vwc(self, calibration: dict) -> pd.DataFrame:
-        """VWC (m3/m3), period corrected with the CS229 temperature at the same depth and location."""
+        From the metadata, build the logger name of every sensor column: the 3rd CS616 depth is
+        "Wat_Con_616(3)". Lysimeter sensors come after the profile ones, and a type with a single
+        sensor has no number (TM_raw). The columns are then picked by name, so their order in the
+        file doesn't matter. Other columns (RECORD, Batt_Volt...) are dropped.
+        """
+        station_metadata = self.metadata["stations"][station]
+        lysimeter = station_metadata.get("lysimeter", {})
+
+        names = {}  # e.g. "Wat_Con_616(3)": (station, "CS616", 28, "profile", "period")
+        for sensor_type, arrays in self.metadata["logger"]["arrays"].items():
+            # Sensors of this type in logger order: [(5, "profile"), (18, "profile"), ..., (111, "lysimeter")]
+            sensors = [(depth, "profile") for depth in station_metadata.get(sensor_type, [])]
+            if sensor_type in lysimeter.get("sensors", []):
+                sensors.append((lysimeter["depth_cm"], "lysimeter"))
+            for number, (depth, location) in enumerate(sensors, start=1):
+                for array, variable in arrays.items():
+                    if len(sensors) == 1:
+                        column = array                   # single sensor: TM_raw
+                    else:
+                        column = f"{array}({number})"    # array: Wat_Con_616(3)
+                    names[column] = (station, sensor_type, depth, location, variable)
+
+        kept = [column for column in names if column in df]  # sensor columns present in this file
+        if len(kept) < len(names):
+            log.warning("%s: %d of the %d sensor columns of the metadata are not in the file",
+                        station, len(names) - len(kept), len(names))
+        df = df[kept]
+        df.columns = pd.MultiIndex.from_tuples([names[column] for column in kept],
+                                               names=["station", "type", "depth_cm", "location", "variable"])
+        return df
+
+    def select(self, variable: str) -> pd.DataFrame:
+        """Raw columns of one variable ("period", "temperature", "delta_t", "permittivity"),
+        columns (station, type, depth_cm, location)."""
+        keep = self.raw.columns.get_level_values("variable") == variable
+        return self.raw.loc[:, keep].droplevel("variable", axis=1)
+
+    def retrieve_coefficients(self, calibration_dict: dict, station: str, depth: int):
+        """Calibration coefficients of one sensor, or None (with a warning) if its material is not
+        in the calibration file.
+
+        calibration_dict: content of a calibration file, {material: coefficients}.
+        The material is the layer of the station containing the depth (layers in the metadata).
+        """
+        # Layers go from the top down: the material is the first layer whose bottom is below the sensor.
+        layers = self.metadata["stations"][station]["layers"]
+        material = None
+        for name, bottom_depth in layers.items():
+            if depth <= bottom_depth:
+                material = name
+                break
+
+        if material is None:
+            raise ValueError(f"{station} {depth} cm: below the last layer of the metadata")
+        if material not in calibration_dict:
+            log.warning("%s %s cm: no calibration for %s, sensor removed", station, depth, material)
+        return calibration_dict.get(material)
+
+    # The three conversions work the same way: start from the raw columns of the sensor (same column
+    # names in the output), replace the values sensor by sensor, and remove a sensor that has no
+    # calibration.
+
+    def cs616_vwc(self, calibration_dict: dict) -> pd.DataFrame:
+        """VWC (m3/m3) from the CS616 period, corrected with the CS229 temperature at the same depth
+        and location when there is one (not corrected otherwise)."""
         temperature = self.select("temperature")
-        vwc = {}
-        for (station, sensor_type, depth, location), period, coefficients in self._sensors("CS616", "period", calibration):
-            soil_temperature = temperature.get((station, "CS229", depth, location))  # None: not corrected
-            vwc[(station, sensor_type, depth, location)] = cal.cs616_vwc(period, coefficients, soil_temperature)
-        return self._table(vwc)
-
-    def tm5_vwc(self, calibration: dict) -> pd.DataFrame:
-        """VWC (m3/m3) from the 5TM permittivity."""
-        return self._table({key: cal.tm5_vwc(values, coefficients)
-                            for key, values, coefficients in self._sensors("5TM", "permittivity", calibration)})
-
-    def cs229_suction(self, calibration: dict) -> pd.DataFrame:
-        """Matric suction (kPa) from the CS229 dT."""
-        return self._table({key: cal.cs229_suction(values, coefficients)
-                            for key, values, coefficients in self._sensors("CS229", "delta_t", calibration)})
-
-    def _sensors(self, sensor_type: str, quantity: str, calibration: dict):
-        """Yield (sensor, values, coefficients) for every sensor of a type. The coefficients are those
-        of the material of the layer containing the sensor, else "default"; no coefficients: skipped."""
-        for (station, typ, depth, location, q), values in self.raw.items():
-            if (typ, q) != (sensor_type, quantity):
-                continue
-            layers = self.site["stations"][station].get("layers", {})  # {material: bottom depth}, from the top
-            material = next((m for m, bottom in layers.items() if depth <= bottom), None)
-            coefficients = calibration.get(material, calibration.get("default"))
+        vwc = self.select("period")
+        for column in list(vwc.columns):
+            station, _, depth, location = column
+            coefficients = self.retrieve_coefficients(calibration_dict, station, depth)
             if coefficients is None:
-                log.warning("%s %s %s cm: no calibration for %s, skipped", station, sensor_type, depth, material)
+                vwc.pop(column)
                 continue
-            yield (station, sensor_type, depth, location), values, coefficients
+            soil_temperature = temperature.get((station, "CS229", depth, location))  # None if no CS229
+            vwc[column] = cal.cs616_vwc(vwc[column], coefficients, soil_temperature)
+        return vwc
 
-    def _table(self, columns: dict) -> pd.DataFrame:
-        """{sensor: Series} -> DataFrame with columns (station, type, depth_cm, location)."""
-        if not columns:  # pandas can't name the levels of an empty column index
-            return pd.DataFrame(index=self.raw.index)
-        return pd.DataFrame(columns, index=self.raw.index).rename_axis(columns=SENSOR)
+    def tm5_vwc(self, calibration_dict: dict) -> pd.DataFrame:
+        """VWC (m3/m3) from the 5TM permittivity."""
+        vwc = self.select("permittivity")
+        for column in list(vwc.columns):
+            station, _, depth, _ = column
+            coefficients = self.retrieve_coefficients(calibration_dict, station, depth)
+            if coefficients is None:
+                vwc.pop(column)
+                continue
+            vwc[column] = cal.tm5_vwc(vwc[column], coefficients)
+        return vwc
+
+    def cs229_suction(self, calibration_dict: dict) -> pd.DataFrame:
+        """Matric suction (kPa) from the CS229 dT."""
+        suction = self.select("delta_t")
+        for column in list(suction.columns):
+            station, _, depth, _ = column
+            coefficients = self.retrieve_coefficients(calibration_dict, station, depth)
+            if coefficients is None:
+                suction.pop(column)
+                continue
+            suction[column] = cal.cs229_suction(suction[column], coefficients)
+        return suction

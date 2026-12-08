@@ -13,15 +13,24 @@ Next:
 ## 2026-12-08
 Goal: Check hydro code, develop visu scripts (panel ?), get a look at data
 Done:
+- Hydro code refactored: `hydro/hydro_data.py` (HydroData: load, name columns, convert), `calibration.py`, `dashboard.py`; `loading_tools.py` replaces `paths.py`, `loaders/` removed.
+- First Panel dashboard: quantity, stations, sensor types, time window, resampling.
 Decided:
+- One folder per data type (hydro/, later ert/, das/), loader + conversions in one class.
+- Station found with a regex defined in the main; columns matched by name from the site metadata.
+- No default calibration: missing material -> warning, sensor removed.
+- Dashboard takes a dict {name: DataFrame} built in the main.
 Next:
+- Run the dashboard on all stations and check the time series.
+- Check the calibrations (identical to the 5TM one)
+- Implement CS229 calibration, and 5TM ?
 
 ## 2026-12-07
 Goal: Creating the repo, import hydrogeo data and visualize some
 Done: Repo done, structure kinda final, need to check the code and finalize the code,  
 Decided: 
 - `loaders/hydro_loader.py`, **HydroLoader**: reads CR1000X files, merges, deduplicates, checks types, attaches site metadata. Never changes a value.
-- `hydro/station.py`, **HydroStation**: holds one station's raw data; conversions (`cs616_to_vwc`, ...) return new tables.
+- `hydro/station.py`, **HydroStation**: holds one station's raw data; conversions (`cs616_to_vwc`, ...) return new dfs.
 - `hydro/calibration.py`: generic sensor formulas, Series in, Series out.
 - **Data format:** DataFrame, time index, MultiIndex columns `(type, depth_cm, location, quantity)`.
 Next: Correct site.yaml format, fill the paths.json file, and start visualization framework (using panel and Altair ?)

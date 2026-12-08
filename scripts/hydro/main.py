@@ -1,7 +1,18 @@
 from geodataview.hydro.dashboard import hydro_dashboard
 from geodataview.hydro.hydro_data import HydroData
-from geodataview.loading_tools import load_json, load_paths, load_yaml
+from geodataview.loading_tools import *
 from geodataview.logs import setup_logging
+
+# Finds the station name in a file name: CR1000X_1A_PL_S2.dat -> 1A_PL_S2
+#   \d        one digit: cover number (the 1 of 1A)
+#   [AB]      one letter, A or B: the cover (1A, 1B)
+#   _         a literal underscore
+#   (?:SL|PL) SL or PL (slope or plateau); (?:...) groups the two options, | means "or"
+#   _
+#   [PS]      one letter, P or S
+#   \d?       one optional digit (? = 0 or 1 time): S2, P1, or none
+# r"..." is a raw string: Python passes the backslashes to the regex as they are.
+STATION_PATTERN = r"\d[AB]_(?:SL|PL)_[PS]\d?"  # CR1000X_1A_PL_S2.dat -> 1A_PL_S2
 
 def main():
     # Configure logging once
@@ -10,16 +21,19 @@ def main():
 
     paths = load_paths("C:/Users/alexi/Projects/paths.json")
 
-    hydro = HydroData(load_yaml(paths.metadata_1a))
-    hydro.load_cr1000x(paths.data_1a)
+    files = resolve_files(source=paths.data_1a, pattern="*.dat")
+    print(f"{len(files)} files found in {paths.data_1a}")
 
-    tables = {
+    hydro = HydroData(load_yaml(paths.metadata_1a))
+    hydro.load_cr1000x(files, STATION_PATTERN)
+
+    dfs = {
         "VWC (m3/m3)": hydro.cs616_vwc(load_json(paths.cal_cs616_wsp)),
         #"Suction (kPa)": hydro.cs229_suction(load_json(paths.cal_cs229)),
         #"Temperature (degC)": hydro.select("temperature"),
         #"CS616 period (us)": hydro.select("period"),
     }
-    hydro_dashboard(tables).show(title="Hydro 1A")
+    hydro_dashboard(dfs).show(title="Hydro 1A")
 
 if __name__ == "__main__":
     main()
