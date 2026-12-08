@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geodataview"
+version = "0.1.0"
+description = "Load and visualise geophysical and hydrogeological monitoring data"
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+where = ["src"]          # the package is in src/geodataview/
+
+[tool.ruff]
+line-length = 100
