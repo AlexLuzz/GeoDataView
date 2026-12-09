@@ -30,10 +30,11 @@ def main():
     hydro.load_cr1000x(files, STATION_PATTERN)
 
     dfs = {
-        "VWC (m3/m3)": hydro.cs616_vwc(load_json(paths.cal_cs616_wsp)),
+        "VWC (m3/m3)": hydro.cs616_vwc(load_yaml(paths.cal_cs616_okane)),
+        "VWC (m3/m3)": hydro.tm5_vwc(load_yaml(paths.cal_5tm_okane)),
         #"Suction (kPa)": hydro.cs229_suction(load_json(paths.cal_cs229)),
-        "Temperature (degC)": hydro.select("temperature"),
-        "CS616 period (us)": hydro.select("period"),
+        #"Temperature (degC)": hydro.select("temperature"),
+        #"CS616 period (us)": hydro.select("period"),
     }
     hydro_dashboard(dfs).show(title="Hydro 1A")
 

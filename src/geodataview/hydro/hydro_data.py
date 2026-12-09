@@ -78,6 +78,7 @@ class HydroData:
                 sensors.append((lysimeter["depth_cm"], "lysimeter"))
 
             for number, (depth, location) in enumerate(sensors, start=1):
+                # Retrieve the layer of this sensor: first layer below its depth
                 layer = None
                 for name, bottom_depth in layers.items():
                     if depth <= bottom_depth:
@@ -86,6 +87,7 @@ class HydroData:
                 if layer is None:
                     raise ValueError(f"{station} {sensor_type} {depth} cm: below the last layer of the metadata")
 
+                # Associate all logger variables with this physical sensor.
                 for array, variable in columns.items():
                     if len(sensors) == 1:
                         column = array                   # single sensor: TM_raw
@@ -93,14 +95,16 @@ class HydroData:
                         column = f"{array}({number})"    # array: Wat_Con_616(3)
                     names[column] = (station, sensor_type, depth, location, layer, variable)
 
-        kept = [column for column in names if column in df]  # sensor columns present in this file
+        # Keep only sensor columns present in the file.
+        kept = [column for column in names if column in df]
         if len(kept) < len(names):
             log.warning("%s: %d of the %d sensor columns of the metadata are not in the file",
                         station, len(names) - len(kept), len(names))
         df = df[kept]
+        # Name the columns with a multi index (station, type, depth_cm, location, layer, variable).
         df.columns = pd.MultiIndex.from_tuples(
             [names[column] for column in kept],
-            names=["station", "type", "depth_cm", "location", "layer", "variable"])
+            names=["station", "sensor_type", "depth_cm", "location", "layer", "variable"])
         return df
 
     def retrieve_coefficients(self, calibration_dict: dict, column: tuple):
