@@ -59,38 +59,57 @@ class HydroData:
         return self.raw
 
     def name_columns(self, station: str, df: pd.DataFrame) -> pd.DataFrame:
-        """Rename the logger columns of one station to (station, type, depth_cm, location, variable).
+        """Rename the columns names of one station to (station, type, depth_cm, location, layer, variable).
 
-        From the metadata, build the logger name of every sensor column: the 3rd CS616 depth is
-        "Wat_Con_616(3)". Lysimeter sensors come after the profile ones, and a type with a single
-        sensor has no number (TM_raw). The columns are then picked by name, so their order in the
+        From the metadata yaml file, build the logger name of every sensor column. 
+        The columns are then picked by name, so their order in the
         file doesn't matter. Other columns (RECORD, Batt_Volt...) are dropped.
+        The layer of a sensor is the first layer, from the top, whose bottom is below its depth.
         """
         station_metadata = self.metadata["stations"][station]
         lysimeter = station_metadata.get("lysimeter", {})
+        layers = station_metadata["layers"]  # {layer: bottom depth (cm)}, from the top down
 
-        names = {}  # e.g. "Wat_Con_616(3)": (station, "CS616", 28, "profile", "period")
-        for sensor_type, arrays in self.metadata["logger"]["arrays"].items():
-            # Sensors of this type in logger order: [(5, "profile"), (18, "profile"), ..., (111, "lysimeter")]
-            sensors = [(depth, "profile") for depth in station_metadata.get(sensor_type, [])]
+        names = {}  # e.g. "Wat_Con_616(3)": (station, "CS616", 28, "profile", "uncompacted_overburden", "period")
+        for sensor_type, columns in self.metadata["logger"]["columns"].items():
+            sensors = [(depth, "profile") for depth in station_metadata["profile"].get(sensor_type, [])]
+            
             if sensor_type in lysimeter.get("sensors", []):
                 sensors.append((lysimeter["depth_cm"], "lysimeter"))
+
             for number, (depth, location) in enumerate(sensors, start=1):
-                for array, variable in arrays.items():
+                layer = None
+                for name, bottom_depth in layers.items():
+                    if depth <= bottom_depth:
+                        layer = name
+                        break
+                if layer is None:
+                    raise ValueError(f"{station} {sensor_type} {depth} cm: below the last layer of the metadata")
+
+                for array, variable in columns.items():
                     if len(sensors) == 1:
                         column = array                   # single sensor: TM_raw
                     else:
                         column = f"{array}({number})"    # array: Wat_Con_616(3)
-                    names[column] = (station, sensor_type, depth, location, variable)
+                    names[column] = (station, sensor_type, depth, location, layer, variable)
 
         kept = [column for column in names if column in df]  # sensor columns present in this file
         if len(kept) < len(names):
             log.warning("%s: %d of the %d sensor columns of the metadata are not in the file",
                         station, len(names) - len(kept), len(names))
         df = df[kept]
-        df.columns = pd.MultiIndex.from_tuples([names[column] for column in kept],
-                                               names=["station", "type", "depth_cm", "location", "variable"])
+        df.columns = pd.MultiIndex.from_tuples(
+            [names[column] for column in kept],
+            names=["station", "type", "depth_cm", "location", "layer", "variable"])
         return df
+
+    def retrieve_coefficients(self, calibration_dict: dict, column: tuple):
+        """Calibration coefficients of one sensor (column: station, type, depth_cm, location, layer),
+        or None with a warning if its layer is not in the calibration file {layer: coefficients}."""
+        station, sensor_type, depth, _, layer = column
+        if layer not in calibration_dict:
+            log.warning("%s %s %s cm: no calibration for %s, sensor removed", station, sensor_type, depth, layer)
+        return calibration_dict.get(layer)
 
     def select(self, variable: str) -> pd.DataFrame:
         """Raw columns of one variable ("period", "temperature", "delta_t", "permittivity"),
@@ -98,64 +117,41 @@ class HydroData:
         keep = self.raw.columns.get_level_values("variable") == variable
         return self.raw.loc[:, keep].droplevel("variable", axis=1)
 
-    def retrieve_coefficients(self, calibration_dict: dict, station: str, depth: int):
-        """Calibration coefficients of one sensor, or None (with a warning) if its material is not
-        in the calibration file.
-
-        calibration_dict: content of a calibration file, {material: coefficients}.
-        The material is the layer of the station containing the depth (layers in the metadata).
-        """
-        # Layers go from the top down: the material is the first layer whose bottom is below the sensor.
-        layers = self.metadata["stations"][station]["layers"]
-        material = None
-        for name, bottom_depth in layers.items():
-            if depth <= bottom_depth:
-                material = name
-                break
-
-        if material is None:
-            raise ValueError(f"{station} {depth} cm: below the last layer of the metadata")
-        if material not in calibration_dict:
-            log.warning("%s %s cm: no calibration for %s, sensor removed", station, depth, material)
-        return calibration_dict.get(material)
-
     # The three conversions work the same way: start from the raw columns of the sensor (same column
     # names in the output), replace the values sensor by sensor, and remove a sensor that has no
     # calibration.
 
-    def cs616_vwc(self, calibration_dict: dict) -> pd.DataFrame:
+    def cs616_vwc(self, cs616_cal_dict: dict) -> pd.DataFrame:
         """VWC (m3/m3) from the CS616 period, corrected with the CS229 temperature at the same depth
         and location when there is one (not corrected otherwise)."""
         temperature = self.select("temperature")
         vwc = self.select("period")
         for column in list(vwc.columns):
-            station, _, depth, location = column
-            coefficients = self.retrieve_coefficients(calibration_dict, station, depth)
+            coefficients = self.retrieve_coefficients(cs616_cal_dict, column)
             if coefficients is None:
                 vwc.pop(column)
                 continue
-            soil_temperature = temperature.get((station, "CS229", depth, location))  # None if no CS229
+            station, _, depth, location, layer = column
+            soil_temperature = temperature.get((station, "CS229", depth, location, layer))  # None if no CS229
             vwc[column] = cal.cs616_vwc(vwc[column], coefficients, soil_temperature)
         return vwc
 
-    def tm5_vwc(self, calibration_dict: dict) -> pd.DataFrame:
+    def tm5_vwc(self, tm5_cal_dict: dict) -> pd.DataFrame:
         """VWC (m3/m3) from the 5TM permittivity."""
         vwc = self.select("permittivity")
         for column in list(vwc.columns):
-            station, _, depth, _ = column
-            coefficients = self.retrieve_coefficients(calibration_dict, station, depth)
+            coefficients = self.retrieve_coefficients(tm5_cal_dict, column)
             if coefficients is None:
                 vwc.pop(column)
                 continue
             vwc[column] = cal.tm5_vwc(vwc[column], coefficients)
         return vwc
 
-    def cs229_suction(self, calibration_dict: dict) -> pd.DataFrame:
+    def cs229_suction(self, cs229_cal_dict: dict) -> pd.DataFrame:
         """Matric suction (kPa) from the CS229 dT."""
         suction = self.select("delta_t")
         for column in list(suction.columns):
-            station, _, depth, _ = column
-            coefficients = self.retrieve_coefficients(calibration_dict, station, depth)
+            coefficients = self.retrieve_coefficients(cs229_cal_dict, column)
             if coefficients is None:
                 suction.pop(column)
                 continue

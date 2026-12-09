@@ -9,5 +9,4 @@ dependencies:
   - pyarrow
   - panel          # dashboard (brings bokeh)
   - holoviews      # plots in the dashboard (brings colorcet)
-  - pip
-  - pip -e .
+

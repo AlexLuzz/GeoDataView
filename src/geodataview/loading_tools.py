@@ -7,10 +7,9 @@ from types import SimpleNamespace
 import yaml
 
 
-def load_paths(json_file) -> SimpleNamespace:
+def load_paths(json_file, user) -> SimpleNamespace:
     """paths.json -> paths.data_1a, ...; every value is relative to "user"."""
     config = load_json(json_file)
-    user = Path(config.pop("user"))
     return SimpleNamespace(user=user, **{key: user / value for key, value in config.items()})
 
 

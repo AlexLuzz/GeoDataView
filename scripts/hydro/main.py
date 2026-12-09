@@ -2,6 +2,7 @@ from geodataview.hydro.dashboard import hydro_dashboard
 from geodataview.hydro.hydro_data import HydroData
 from geodataview.loading_tools import *
 from geodataview.logs import setup_logging
+from pathlib import Path
 
 # Finds the station name in a file name: CR1000X_1A_PL_S2.dat -> 1A_PL_S2
 #   \d        one digit: cover number (the 1 of 1A)
@@ -18,9 +19,10 @@ def main():
     # Configure logging once
     # setup_logging(run_dir) write them to run_dir/run.log.
     setup_logging()
+    user = Path.home()
 
-    paths = load_paths("C:/Users/alexi/Projects/paths.json")
-
+    paths = load_paths(user / "Projects/paths.json", user) # json file in C:\Users\<user>\...
+ 
     files = resolve_files(source=paths.data_1a, pattern="*.dat")
     print(f"{len(files)} files found in {paths.data_1a}")
 
@@ -30,8 +32,8 @@ def main():
     dfs = {
         "VWC (m3/m3)": hydro.cs616_vwc(load_json(paths.cal_cs616_wsp)),
         #"Suction (kPa)": hydro.cs229_suction(load_json(paths.cal_cs229)),
-        #"Temperature (degC)": hydro.select("temperature"),
-        #"CS616 period (us)": hydro.select("period"),
+        "Temperature (degC)": hydro.select("temperature"),
+        "CS616 period (us)": hydro.select("period"),
     }
     hydro_dashboard(dfs).show(title="Hydro 1A")
 

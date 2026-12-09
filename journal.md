@@ -9,6 +9,15 @@ Done:
 Decided:
 Next:
 
+## 202X-XX-XX
+Goal: Check the calibrations, Implement CS229 and 5TM calibration, Run the dashboard on all stations and check the time series
+Done: 
+- Corrected paths.json import logic, user is retrieved using Path lib
+- Check the calibrations : Done with VWC 1A_SL_S3, 4 CS616/229 same depth sensors (44, 73, 133 and 280) for 2022 data
+Decided:
+Next:
+
+
 
 ## 2026-12-08
 Goal: Check hydro code, develop visu scripts (panel ?), get a look at data

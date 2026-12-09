@@ -52,8 +52,9 @@ Data format: index `time`, columns `(station, type, depth_cm, location)`, plus `
 ## Run
 
 ```bash
-conda env create -f environment.yml
+conda env create -f environment.yml            # If venv not create
+conda env update -f environment.yml --prune    # To update venv
 conda activate geodataview
-pip install -e .                 # once, so that `import geodataview` works everywhere
-python scripts/hydro/main.py     # opens the dashboard in the browser; Ctrl+C to stop
+pip install -e .                               # once, so that `import geodataview` works everywhere
+python scripts/hydro/main.py                   # opens the dashboard in the browser; Ctrl+C to stop
 ```
