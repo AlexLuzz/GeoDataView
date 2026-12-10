@@ -1,4 +1,5 @@
-from geodataview.hydro.dashboard import hydro_dashboard
+#from geodataview.hydro.dashboard import hydro_dashboard
+from geodataview.dashboards import dashboards
 from geodataview.hydro.hydro_data import HydroData
 from geodataview.loading_tools import *
 from geodataview.logs import setup_logging
@@ -32,12 +33,27 @@ def main():
     dfs = {
         #"VWC (m3/m3)": hydro.cs616_vwc(load_yaml(paths.cal_cs616_okane)),
         #"VWC (m3/m3)": hydro.tm5_vwc(load_yaml(paths.cal_5tm_okane)),
-        "Suction (kPa)": hydro.cs229_suction(load_yaml(paths.cal_cs229_okane)),
+        #"Suction (kPa)": hydro.cs229_suction(load_yaml(paths.cal_cs229_okane)),
         #"Temperature (degC)": hydro.select("temperature"),
         #"CS616 period (us)": hydro.select("period"),
         #"CS229 delta T (degC)": hydro.select("delta_t"),
     }
-    hydro_dashboard(dfs).show(title="Hydro 1A")
+    #hydro_dashboard(dfs).show(title="Hydro 1A")
+
+    weather = load_weather(paths.weather)
+    
+    vwc = hydro.cs616_vwc(load_yaml(paths.cal_cs616_wsp))#.resample("1D").mean()
+    suction = hydro.cs229_suction(load_yaml(paths.cal_cs229_okane))#.resample("1D").mean()
+    #temperature = hydro.select("temperature")#.resample("1D").mean()
+
+    dfs = {
+        "VWC (m3/m3)": vwc, 
+        "Suction (kPa)": suction, 
+        #"Temperature (degC)": temperature
+        }
+    #dashboards.one_row_per_quantity(dfs, weather=None, title="Hydro 1A")
+    dashboards.quantity_and_weather(dfs, weather, title="Hydro 1A")
+    #dashboards.retention(vwc, suction)
 
 if __name__ == "__main__":
     main()

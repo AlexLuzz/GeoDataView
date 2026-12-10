@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import yaml
+import pandas as pd
 
 
 def load_paths(json_file, user) -> SimpleNamespace:
@@ -17,6 +18,19 @@ def load_json(path):
     with Path(path).open("r", encoding="utf-8") as f:
         return json.load(f)
 
+def load_weather(path):
+    weather = load_csv(path, parse_dates=["date"], index_col="date").sort_index()
+    weather = weather.replace(",", ".", regex=True).apply(pd.to_numeric, errors="coerce")  # decimal commas
+
+    weather = pd.DataFrame({
+        "Precipitation": weather["Precipitation"].resample("1D").sum(min_count=1),  # mm/day
+        "Temperature": weather["Temperature"].resample("1D").mean(),               # degC
+    })
+
+    # Over 150 mm is a sensor error: NaN (unknown), not 0 (no rain). Cleaned before the daily total.
+    weather["Precipitation"] = weather["Precipitation"].mask(weather["Precipitation"] > 150)
+
+    return weather
 
 def load_yaml(path):
     with Path(path).open("r", encoding="utf-8") as f:

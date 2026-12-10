@@ -15,11 +15,13 @@ Done:
 - Corrected paths.json import logic, user is retrieved using Path lib
 - Check the calibrations : Done with VWC 1A_SL_S3, 4 CS616/229 same depth sensors (44, 73, 133 and 280) for 2022 data
 - 5Tm cal implemented (same as CS616, simple polynomial)
+- Change format of site.yaml, lysimeter now mapped among sensors, same for serial numbers
+- Dashboard updated, need to check the code on it though 
+- Implement CS229 calibration
 Decided: switch metdata .json files to .yaml, more practical (allow comments) and doesn't change anything in the code (loaded as dicts)
 Next: 
-- Change format of site.yaml and name_change loading ? 
-- Run the dashboard on all stations and check the time series.
-- Implement CS229 calibration
+Improve the dashboard, do some checks and doc
+- Run the dashboard on all stations and interpret.
 
 ## 2026-12-08
 Goal: Check hydro code, develop visu scripts (panel ?), get a look at data
