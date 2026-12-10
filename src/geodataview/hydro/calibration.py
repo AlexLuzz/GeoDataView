@@ -1,7 +1,7 @@
 """Sensor calibrations: raw signal -> physical quantity. Series in, Series out."""
 
 import pandas as pd
-
+import numpy as np
 
 def polynomial(x: pd.Series, coefficients: list | dict) -> pd.Series:
     """c0 + c1*x + c2*x**2 + ...
@@ -47,12 +47,15 @@ def tm5_vwc(permittivity, coefficients, valid=(0.0, 0.7)) -> pd.Series:
     vwc = polynomial(permittivity, coefficients)
     return vwc.where(vwc.between(*valid))
 
+def cs229_suction(delta_t: pd.Series, points: dict, dt_range=(0.6, 3)) -> pd.Series:
+    """Matric suction (kPa) from the CS229 dT, by linear interpolation between the calibration
+    points of the sensor, in log scale: log10(1 + suction) (the + 1 allows the 0 kPa point).
 
-def cs229_suction(delta_t, coefficients, dt_range=(0.7, 3.5)) -> pd.Series:
-    """Matric suction (kPa) from the CS229 heat dissipation dT (degC): log10(suction) = polynomial(dT).
-
-    dt_range is the calibrated range. Below it (wetter than calibrated) dT is clipped to the lower
-    bound, so the suction stays at its minimum; above it (drier) the result is NaN.
+    points: {"delta_t": [...], "suction_kpa": [...]}, dT increasing.
+    Below the first point: suction of the first point. Above the last one: NaN (drier than calibrated).
     """
-    dt = delta_t.clip(lower=dt_range[0]).where(delta_t <= dt_range[1])
-    return 10 ** polynomial(dt, coefficients)
+    point_delta_t = np.array(points["delta_t"], dtype=float)
+    point_log_suction = np.log10(1 + np.array(points["suction_kpa"], dtype=float))
+    log_suction = np.interp(delta_t, point_delta_t, point_log_suction)
+    suction = pd.Series(10 ** log_suction - 1, index=delta_t.index)
+    return suction.where((delta_t >= dt_range[0]) & (delta_t <= dt_range[1]))

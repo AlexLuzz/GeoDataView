@@ -39,6 +39,7 @@ class HydroData:
     def __init__(self, metadata: dict):
         self.metadata = metadata
         self.raw = None
+        self.serial_numbers = {}  # for CS229 calibration mapping
 
     def load_cr1000x(self, files: list, station_pattern: str) -> pd.DataFrame:
         """Read the files, name their columns and gather them in self.raw.
@@ -59,49 +60,51 @@ class HydroData:
         return self.raw
 
     def name_columns(self, station: str, df: pd.DataFrame) -> pd.DataFrame:
-        """Rename the columns names of one station to (station, type, depth_cm, location, layer, variable).
+        """Rename the logger columns of one station to (station, sensor_type, depth_cm, location, layer, variable).
 
-        From the metadata yaml file, build the logger name of every sensor column. 
-        The columns are then picked by name, so their order in the
-        file doesn't matter. Other columns (RECORD, Batt_Volt...) are dropped.
-        The layer of a sensor is the first layer, from the top, whose bottom is below its depth.
+        The sensors of each type are listed in the metadata in logger order: the n-th one is
+        column (n), e.g. Wat_Con_616(3); a type with a single sensor has the bare name (TM_raw).
+        The columns are picked by name, so their order in the file doesn't matter. Other columns
+        (RECORD, Batt_Volt...) are dropped.
         """
         station_metadata = self.metadata["stations"][station]
-        lysimeter = station_metadata.get("lysimeter", {})
         layers = station_metadata["layers"]  # {layer: bottom depth (cm)}, from the top down
 
-        names = {}  # e.g. "Wat_Con_616(3)": (station, "CS616", 28, "profile", "uncompacted_overburden", "period")
-        for sensor_type, columns in self.metadata["logger"]["columns"].items():
-            sensors = [(depth, "profile") for depth in station_metadata["profile"].get(sensor_type, [])]
-            
-            if sensor_type in lysimeter.get("sensors", []):
-                sensors.append((lysimeter["depth_cm"], "lysimeter"))
+        names = {}  # cr1000x column -> (station, sensor_type, depth_cm, location, layer, variable)
+        for sensor_type, cr1000x_columns in self.metadata["cr1000x_columns"].items():
+            sensors = station_metadata["sensors"].get(sensor_type, [])
 
-            for number, (depth, location) in enumerate(sensors, start=1):
-                # Retrieve the layer of this sensor: first layer below its depth
+            for number, sensor in enumerate(sensors, start=1):
+                # A sensor is written as a depth (40) or as a mapping ({depth: 20, serial: 150236}).
+                if not isinstance(sensor, dict):
+                    sensor = {"depth": sensor}
+                depth = sensor["depth"]
+                location = "lysimeter" if sensor.get("lysimeter") else "profile"
+
+                # Layer of the sensor: the first layer, from the top, whose bottom is below it.
                 layer = None
-                for name, bottom_depth in layers.items():
+                for layer_name, bottom_depth in layers.items():
                     if depth <= bottom_depth:
-                        layer = name
+                        layer = layer_name
                         break
                 if layer is None:
                     raise ValueError(f"{station} {sensor_type} {depth} cm: below the last layer of the metadata")
 
-                # Associate all logger variables with this physical sensor.
-                for array, variable in columns.items():
-                    if len(sensors) == 1:
-                        column = array                   # single sensor: TM_raw
-                    else:
-                        column = f"{array}({number})"    # array: Wat_Con_616(3)
-                    names[column] = (station, sensor_type, depth, location, layer, variable)
+                # Serial number, kept aside for the calibrations made per sensor (CS229).
+                self.serial_numbers[(station, sensor_type, depth, location, layer)] = sensor.get("sn")
 
-        # Keep only sensor columns present in the file.
+                # Every cr1000x column of this sensor: Wat_Con_616(3), or TM_raw for a single sensor.
+                for cr1000x_col, variable in cr1000x_columns.items():
+                    if len(sensors) > 1:
+                        col = f"{cr1000x_col}({number})"
+                    names[col] = (station, sensor_type, depth, location, layer, variable)
+
+        # Keep only the sensor columns present in the file.
         kept = [column for column in names if column in df]
         if len(kept) < len(names):
             log.warning("%s: %d of the %d sensor columns of the metadata are not in the file",
                         station, len(names) - len(kept), len(names))
         df = df[kept]
-        # Name the columns with a multi index (station, type, depth_cm, location, layer, variable).
         df.columns = pd.MultiIndex.from_tuples(
             [names[column] for column in kept],
             names=["station", "sensor_type", "depth_cm", "location", "layer", "variable"])
@@ -141,7 +144,7 @@ class HydroData:
         return vwc
 
     def tm5_vwc(self, tm5_cal_dict: dict) -> pd.DataFrame:
-        """VWC (m3/m3) from the 5TM permittivity."""
+        """VWC (m3/m3) from the 5TM apparent dielectric permittivity."""
         vwc = self.select("permittivity")
         for column in list(vwc.columns):
             coefficients = self.retrieve_coefficients(tm5_cal_dict, column)
@@ -151,13 +154,14 @@ class HydroData:
             vwc[column] = cal.tm5_vwc(vwc[column], coefficients)
         return vwc
 
-    def cs229_suction(self, cs229_cal_dict: dict) -> pd.DataFrame:
-        """Matric suction (kPa) from the CS229 dT."""
+    def cs229_suction(self, calibration_dict: dict) -> pd.DataFrame:
+        """Matric suction (kPa) from the CS229 dT, with the calibration points of each sensor (by serial number)."""
         suction = self.select("delta_t")
         for column in list(suction.columns):
-            coefficients = self.retrieve_coefficients(cs229_cal_dict, column)
-            if coefficients is None:
+            serial = self.serial_numbers[column]
+            if serial not in calibration_dict:
+                log.warning("%s: no calibration for serial number %s, sensor removed", column, serial)
                 suction.pop(column)
                 continue
-            suction[column] = cal.cs229_suction(suction[column], coefficients)
+            suction[column] = cal.cs229_suction(suction[column], calibration_dict[serial])
         return suction

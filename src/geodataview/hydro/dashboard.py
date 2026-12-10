@@ -25,7 +25,7 @@ def hydro_dashboard(dfs: dict[str, pd.DataFrame]) -> pn.Row:
     for table in dfs.values():
         station_names.update(table.columns.get_level_values("station"))
         layers.update(table.columns.get_level_values("layer"))
-        sensor_types.update(table.columns.get_level_values("type"))
+        sensor_types.update(table.columns.get_level_values("sensor_type"))
         starts.append(table.index.min())
         ends.append(table.index.max())
     station_names, layers, sensor_types = sorted(station_names), sorted(layers), sorted(sensor_types)
@@ -37,7 +37,7 @@ def hydro_dashboard(dfs: dict[str, pd.DataFrame]) -> pn.Row:
     layers_widget = pn.widgets.MultiChoice(name="Layers", options=layers, value=layers[:1])
     types_widget = pn.widgets.MultiChoice(name="Sensor types", options=sensor_types, value=sensor_types)
     time_window_widget = pn.widgets.DateRangeSlider(name="Time window", start=start, end=end, value=(start, end))
-    rule = pn.widgets.Select(name="Resample (mean)", value="1D",  # fewer points: a faster plot
+    rule = pn.widgets.Select(name="Resample (mean)", value=None,  # fewer points: a faster plot
                              options={"none": None, "6 hours": "6h", "1 day": "1D", "1 week": "1W"})
 
     # 3. The plot. Called again with the widget values each time a widget changes (see pn.bind below).
@@ -47,7 +47,7 @@ def hydro_dashboard(dfs: dict[str, pd.DataFrame]) -> pn.Row:
         # Keep the columns of the selected stations and types, and the rows of the time window.
         station_ok = df.columns.get_level_values("station").isin(stations)
         layer_ok = df.columns.get_level_values("layer").isin(layers)
-        type_ok = df.columns.get_level_values("type").isin(types)
+        type_ok = df.columns.get_level_values("sensor_type").isin(types)
         df = df.loc[window[0]:window[1], station_ok & layer_ok & type_ok]
         if rule is not None:
             df = df.resample(rule).mean()

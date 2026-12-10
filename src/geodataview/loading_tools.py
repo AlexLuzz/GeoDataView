@@ -22,6 +22,11 @@ def load_yaml(path):
     with Path(path).open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
+def load_csv(path, **kwargs):
+    """Read a CSV file into a pandas DataFrame, with the default encoding and separator."""
+    import pandas as pd
+    return pd.read_csv(path, encoding="utf-8", sep=";", **kwargs)
+
 
 def resolve_files(source: Path | str | list, pattern: str = "*") -> list[Path]:
     """A file, a folder (files matching pattern), a glob ("folder/*.dat") or a list -> sorted files."""
