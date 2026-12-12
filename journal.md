@@ -9,6 +9,12 @@ Done:
 Decided:
 Next:
 
+## 2026-12-10
+Goal: Work on the dashboard (legend, visual, tiny detail, building logic)
+Done:
+- legend plot added
+Next:
+
 ## 2026-12-09
 Goal: Check the calibrations, Implement CS229 and 5TM calibration, Run the dashboard on all stations and check the time series
 Done: 

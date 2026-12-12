@@ -157,6 +157,7 @@ class HydroData:
     def cs229_suction(self, calibration_dict: dict) -> pd.DataFrame:
         """Matric suction (kPa) from the CS229 dT, with the calibration points of each sensor (by serial number)."""
         suction = self.select("delta_t")
+        
         for column in list(suction.columns):
             serial = self.serial_numbers[column]
             if serial not in calibration_dict:

@@ -52,7 +52,8 @@ def main():
         #"Temperature (degC)": temperature
         }
     #dashboards.one_row_per_quantity(dfs, weather=None, title="Hydro 1A")
-    dashboards.quantity_and_weather(dfs, weather, title="Hydro 1A")
+    dashboards.quantity_and_weather(dfs, weather, stations_metadata=hydro.metadata["stations"],
+                                    positions=load_yaml(paths.station_pos), title="Hydro 1A")
     #dashboards.retention(vwc, suction)
 
 if __name__ == "__main__":

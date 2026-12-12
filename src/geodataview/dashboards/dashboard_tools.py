@@ -85,7 +85,7 @@ def live_plot(plot_function, dfs: list[pd.DataFrame], filters: dict, **plot_opti
 
 def show(filters: dict, grid, title: str = "Dashboard"):
     """Filters on the left, grid on the right; opens a browser tab."""
-    controls = pn.Column(*filters.values(), width=300)
+    controls = pn.Column(*filters.values(), width=250, scroll=True, sizing_mode="stretch_height")
     pn.Row(controls, grid, sizing_mode="stretch_both").show(title=title)
 
 
